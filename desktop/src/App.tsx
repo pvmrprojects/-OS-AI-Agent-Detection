@@ -25,6 +25,7 @@ import WordlistPanel from "./components/WordlistPanel";
 import SSLPanel from "./components/SSLPanel";
 import DNSPanel from "./components/DNSPanel";
 import HTTPRequestPanel from "./components/HTTPRequestPanel";
+import YARAPanel from "./components/YARAPanel";
 
 import { sampleFiles } from "./data/sampleFiles";
 
@@ -36,7 +37,7 @@ type RightTool  = "ai"
                | "threat" | "cve" | "phishing" | "iocextract" | "loganalyzer"
                | "encoder" | "jwt" | "hash" | "password" | "regex"
                | "sandbox" | "revshell" | "payload" | "wordlist" | "httpreq"
-               | "ir";
+               | "ir" | "yara";
 
 const CATEGORIES: { id: Category; label: string; color: string; tools: { id: RightTool; label: string }[] }[] = [
   { id: "ai",    label: "AI",    color: "text-blue-400",   tools: [
@@ -74,6 +75,7 @@ const CATEGORIES: { id: Category; label: string; color: string; tools: { id: Rig
   ]},
   { id: "blue",  label: "Blue",  color: "text-teal-400",   tools: [
     { id: "ir",         label: "IR Playbooks" },
+    { id: "yara",       label: "YARA Rules" },
     { id: "loganalyzer",label: "Log Analyzer" },
     { id: "iocextract", label: "IOC Extract" },
   ]},
@@ -541,6 +543,7 @@ function App() {
             {rightTool === "ssl"         && <div className="h-full overflow-hidden"><SSLPanel /></div>}
             {rightTool === "dns"         && <div className="h-full overflow-hidden"><DNSPanel /></div>}
             {rightTool === "httpreq"      && <div className="h-full overflow-hidden"><HTTPRequestPanel /></div>}
+            {rightTool === "yara"         && <div className="h-full overflow-hidden"><YARAPanel /></div>}
           </div>
 
         </div>
