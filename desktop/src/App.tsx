@@ -6,12 +6,70 @@ import BottomPanel from "./components/BottomPanel";
 import OSINTPanel from "./components/OSINTPanel";
 import ThreatIntelPanel from "./components/ThreatIntelPanel";
 import SandboxPanel from "./components/SandboxPanel";
+import CVEPanel from "./components/CVEPanel";
+import IPGeoPanel from "./components/IPGeoPanel";
+import HeaderScanPanel from "./components/HeaderScanPanel";
+import SubdomainPanel from "./components/SubdomainPanel";
+import HashPanel from "./components/HashPanel";
+import JWTPanel from "./components/JWTPanel";
+import PasswordPanel from "./components/PasswordPanel";
+import RevShellPanel from "./components/RevShellPanel";
+import RegexPanel from "./components/RegexPanel";
+import PhishingPanel from "./components/PhishingPanel";
+import PortScanPanel from "./components/PortScanPanel";
+import PayloadPanel from "./components/PayloadPanel";
+import IOCExtractorPanel from "./components/IOCExtractorPanel";
+import LogAnalyzerPanel from "./components/LogAnalyzerPanel";
+import IRPanel from "./components/IRPanel";
 
 import { sampleFiles } from "./data/sampleFiles";
 
 // ─── Sidebar view types ──────────────────────────────────────────
 type SideView = "explorer" | "search";
-type RightTool = "ai" | "osint" | "threat" | "sandbox" | "encoder";
+type Category  = "ai" | "recon" | "intel" | "tools" | "red" | "blue";
+type RightTool  = "ai"
+               | "osint" | "ipgeo" | "subdomain" | "headers" | "portscan"
+               | "threat" | "cve" | "phishing" | "iocextract" | "loganalyzer"
+               | "encoder" | "jwt" | "hash" | "password" | "regex"
+               | "sandbox" | "revshell" | "payload"
+               | "ir";
+
+const CATEGORIES: { id: Category; label: string; color: string; tools: { id: RightTool; label: string }[] }[] = [
+  { id: "ai",    label: "AI",    color: "text-blue-400",   tools: [
+    { id: "ai",         label: "AI Chat" },
+  ]},
+  { id: "recon", label: "Recon", color: "text-cyan-400",   tools: [
+    { id: "osint",      label: "OSINT" },
+    { id: "ipgeo",      label: "IP Geo" },
+    { id: "subdomain",  label: "Subdomains" },
+    { id: "headers",    label: "HTTP Headers" },
+    { id: "portscan",   label: "Port Scan" },
+  ]},
+  { id: "intel", label: "Intel", color: "text-orange-400", tools: [
+    { id: "threat",     label: "Threat Intel" },
+    { id: "cve",        label: "CVE" },
+    { id: "phishing",   label: "Phishing" },
+    { id: "iocextract", label: "IOC Extract" },
+    { id: "loganalyzer",label: "Log Analyzer" },
+  ]},
+  { id: "tools", label: "Tools", color: "text-violet-400", tools: [
+    { id: "encoder",    label: "Encoder" },
+    { id: "jwt",        label: "JWT" },
+    { id: "hash",       label: "Hash" },
+    { id: "password",   label: "Password" },
+    { id: "regex",      label: "Regex" },
+  ]},
+  { id: "red",   label: "Red",   color: "text-rose-400",   tools: [
+    { id: "payload",    label: "Payloads" },
+    { id: "revshell",   label: "Rev Shell" },
+    { id: "sandbox",    label: "Sandbox" },
+  ]},
+  { id: "blue",  label: "Blue",  color: "text-teal-400",   tools: [
+    { id: "ir",         label: "IR Playbooks" },
+    { id: "loganalyzer",label: "Log Analyzer" },
+    { id: "iocextract", label: "IOC Extract" },
+  ]},
+];
 
 // ─── SVG icon helpers ────────────────────────────────────────────
 function IconFiles({ active }: { active: boolean }) {
@@ -107,24 +165,6 @@ function EncoderPanel() {
   );
 }
 
-// ─── Right panel tab button ───────────────────────────────────────
-function RightTab({ id: _id, label, active, onClick, color }: {
-  id: RightTool; label: string; active: boolean; onClick: () => void; color: string;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`px-3 py-2 text-xs font-medium transition border-b-2 whitespace-nowrap ${
-        active
-          ? `${color} border-current`
-          : "text-slate-500 hover:text-slate-300 border-transparent"
-      }`}
-    >
-      {label}
-    </button>
-  );
-}
-
 // ─── Main App ────────────────────────────────────────────────────
 function App() {
 
@@ -135,6 +175,7 @@ function App() {
   const [securityResult, setSecurityResult] = useState("");
   const [mitreResult, setMitreResult] = useState("");
   const [sideView, setSideView] = useState<SideView>("explorer");
+  const [rightCategory, setRightCategory] = useState<Category>("ai");
   const [rightTool, setRightTool] = useState<RightTool>("ai");
   const [searchQuery, setSearchQuery] = useState("");
   const [analyzing, setAnalyzing] = useState<"security" | "mitre" | null>(null);
@@ -434,52 +475,60 @@ function App() {
         {/* ── RIGHT PANEL ── */}
         <div className="w-96 bg-slate-950 border-l border-slate-800 flex flex-col shrink-0 overflow-hidden">
 
-          {/* Right panel tab bar */}
-          <div className="flex border-b border-slate-800 bg-slate-900 shrink-0 overflow-x-auto">
-            <RightTab id="ai"      label="AI"      active={rightTool === "ai"}      onClick={() => setRightTool("ai")}      color="text-blue-400" />
-            <RightTab id="osint"   label="OSINT"   active={rightTool === "osint"}   onClick={() => setRightTool("osint")}   color="text-cyan-400" />
-            <RightTab id="threat"  label="Threat"  active={rightTool === "threat"}  onClick={() => setRightTool("threat")}  color="text-orange-400" />
-            <RightTab id="sandbox" label="Sandbox" active={rightTool === "sandbox"} onClick={() => setRightTool("sandbox")} color="text-cyan-400" />
-            <RightTab id="encoder" label="Encoder" active={rightTool === "encoder"} onClick={() => setRightTool("encoder")} color="text-violet-400" />
+          {/* Category bar */}
+          <div className="flex border-b border-slate-800 bg-slate-900 shrink-0">
+            {CATEGORIES.map(cat => (
+              <button key={cat.id} onClick={() => { setRightCategory(cat.id); setRightTool(cat.tools[0].id); }}
+                className={`flex-1 py-2 text-[10px] font-semibold uppercase tracking-wider transition border-b-2 ${
+                  rightCategory === cat.id
+                    ? `${cat.color} border-current bg-slate-800/50`
+                    : "text-slate-600 border-transparent hover:text-slate-400"
+                }`}>
+                {cat.label}
+              </button>
+            ))}
           </div>
 
-          {/* Right panel content */}
-          <div className="flex-1 overflow-hidden">
+          {/* Tool tabs for current category */}
+          <div className="flex border-b border-slate-800 bg-slate-900/50 shrink-0 overflow-x-auto">
+            {CATEGORIES.find(c => c.id === rightCategory)?.tools.map(tool => (
+              <button key={tool.id} onClick={() => setRightTool(tool.id)}
+                className={`px-3 py-1.5 text-[10px] whitespace-nowrap transition border-b-2 ${
+                  rightTool === tool.id
+                    ? "text-white border-slate-400"
+                    : "text-slate-500 border-transparent hover:text-slate-300"
+                }`}>
+                {tool.label}
+              </button>
+            ))}
+          </div>
 
+          {/* Panel content */}
+          <div className="flex-1 overflow-hidden">
             {rightTool === "ai" && (
               <div className="h-full p-3 flex flex-col overflow-hidden">
-                <AIChat
-                  onInsertCode={(code) => setEditorContent(code)}
-                  activeFileContent={editorContent}
-                  activeFileName={activeFile?.name}
-                />
+                <AIChat onInsertCode={setEditorContent} activeFileContent={editorContent} activeFileName={activeFile?.name} />
               </div>
             )}
-
-            {rightTool === "osint" && (
-              <div className="h-full overflow-hidden">
-                <OSINTPanel />
-              </div>
-            )}
-
-            {rightTool === "threat" && (
-              <div className="h-full overflow-hidden">
-                <ThreatIntelPanel />
-              </div>
-            )}
-
-            {rightTool === "sandbox" && (
-              <div className="h-full overflow-hidden">
-                <SandboxPanel code={editorContent} />
-              </div>
-            )}
-
-            {rightTool === "encoder" && (
-              <div className="h-full overflow-auto">
-                <EncoderPanel />
-              </div>
-            )}
-
+            {rightTool === "osint"    && <div className="h-full overflow-hidden"><OSINTPanel /></div>}
+            {rightTool === "ipgeo"    && <div className="h-full overflow-hidden"><IPGeoPanel /></div>}
+            {rightTool === "subdomain"&& <div className="h-full overflow-hidden"><SubdomainPanel /></div>}
+            {rightTool === "headers"  && <div className="h-full overflow-hidden"><HeaderScanPanel /></div>}
+            {rightTool === "threat"   && <div className="h-full overflow-hidden"><ThreatIntelPanel /></div>}
+            {rightTool === "cve"      && <div className="h-full overflow-hidden"><CVEPanel /></div>}
+            {rightTool === "phishing" && <div className="h-full overflow-hidden"><PhishingPanel /></div>}
+            {rightTool === "encoder"  && <div className="h-full overflow-auto"><EncoderPanel /></div>}
+            {rightTool === "jwt"      && <div className="h-full overflow-hidden"><JWTPanel /></div>}
+            {rightTool === "hash"     && <div className="h-full overflow-hidden"><HashPanel /></div>}
+            {rightTool === "password" && <div className="h-full overflow-hidden"><PasswordPanel /></div>}
+            {rightTool === "regex"    && <div className="h-full overflow-hidden"><RegexPanel /></div>}
+            {rightTool === "sandbox"    && <div className="h-full overflow-hidden"><SandboxPanel code={editorContent} /></div>}
+            {rightTool === "revshell"   && <div className="h-full overflow-auto"><RevShellPanel /></div>}
+            {rightTool === "portscan"   && <div className="h-full overflow-hidden"><PortScanPanel /></div>}
+            {rightTool === "payload"    && <div className="h-full overflow-hidden"><PayloadPanel /></div>}
+            {rightTool === "iocextract" && <div className="h-full overflow-hidden"><IOCExtractorPanel /></div>}
+            {rightTool === "loganalyzer"&& <div className="h-full overflow-hidden"><LogAnalyzerPanel /></div>}
+            {rightTool === "ir"         && <div className="h-full overflow-hidden"><IRPanel /></div>}
           </div>
 
         </div>

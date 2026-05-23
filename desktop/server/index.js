@@ -7,9 +7,12 @@ from "./iocValidator.js";
 import express from "express";
 import cors from "cors";
 import axios from "axios";
+import crypto from "crypto";
+import net from "net";
 
 import whois from "whois-json";
 import dns from "dns";
+import { promises as dnsPromises } from "dns";
 
 const app = express();
 
@@ -319,6 +322,77 @@ python -c "${escapedCode}"
     });
   }
 });
+app.get("/api/cve-search", async (req, res) => {
+
+  try {
+
+    const { query } = req.query;
+
+    if (!query || !query.trim()) {
+      return res.status(400).json({ error: "Missing query parameter" });
+    }
+
+    const q = query.trim();
+    const isCVEId = /^CVE-\d{4}-\d+$/i.test(q);
+
+    const nvdUrl = isCVEId
+      ? `https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=${encodeURIComponent(q.toUpperCase())}`
+      : `https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(q)}&resultsPerPage=15`;
+
+    const response = await axios.get(nvdUrl, {
+      headers: { "User-Agent": "AegisForge-Security-Tool/1.0" },
+      timeout: 12000,
+    });
+
+    const vulns = response.data.vulnerabilities || [];
+
+    const results = vulns.map((v) => {
+
+      const cve = v.cve;
+
+      const description =
+        cve.descriptions?.find((d) => d.lang === "en")?.value ||
+        "No description available.";
+
+      const cvssV31 = cve.metrics?.cvssMetricV31?.[0];
+      const cvssV30 = cve.metrics?.cvssMetricV30?.[0];
+      const cvssV2  = cve.metrics?.cvssMetricV2?.[0];
+      const cvss    = cvssV31 || cvssV30;
+
+      const score    = cvss?.cvssData?.baseScore    ?? cvssV2?.cvssData?.baseScore    ?? null;
+      const severity = cvss?.cvssData?.baseSeverity ?? cvssV2?.baseSeverity           ?? "UNKNOWN";
+      const vector   = cvss?.cvssData?.vectorString  ?? cvssV2?.cvssData?.vectorString ?? null;
+
+      return {
+        id:          cve.id,
+        description,
+        score,
+        severity:    severity.toUpperCase(),
+        vector,
+        published:   cve.published,
+        modified:    cve.lastModified,
+        nvdUrl:      `https://nvd.nist.gov/vuln/detail/${cve.id}`,
+      };
+    });
+
+    return res.json({
+      query:   q,
+      total:   response.data.totalResults ?? results.length,
+      results,
+    });
+
+  } catch (error) {
+
+    console.error("[CVE Search]", error.message);
+
+    if (error.response?.status === 403) {
+      return res.status(503).json({ error: "NVD API rate limit reached. Please wait 30 seconds and try again." });
+    }
+
+    return res.status(500).json({ error: "CVE search failed. Check your internet connection." });
+  }
+});
+
 app.post("/api/encode-decode", (req, res) => {
 
   try {
@@ -430,6 +504,261 @@ app.post("/api/hash-info", (req, res) => {
 
     console.error(error);
     return res.status(500).json({ error: "Hash info failed." });
+  }
+});
+
+// ── PORT SCANNER ─────────────────────────────────────────────────
+const WELL_KNOWN = {
+  21:"FTP",22:"SSH",23:"Telnet",25:"SMTP",53:"DNS",80:"HTTP",
+  110:"POP3",111:"RPC",135:"MSRPC",139:"NetBIOS",143:"IMAP",
+  443:"HTTPS",445:"SMB",993:"IMAPS",995:"POP3S",1433:"MSSQL",
+  1521:"Oracle",2181:"Zookeeper",3000:"Dev Server",3306:"MySQL",
+  3389:"RDP",4444:"Metasploit",5432:"PostgreSQL",5900:"VNC",
+  6379:"Redis",7001:"WebLogic",8080:"HTTP-Alt",8443:"HTTPS-Alt",
+  8888:"HTTP-Alt",9200:"Elasticsearch",27017:"MongoDB",
+};
+
+const probePort = (host, port, timeout = 1200) =>
+  new Promise((resolve) => {
+    const sock = new net.Socket();
+    sock.setTimeout(timeout);
+    const done = (open) => { try { sock.destroy(); } catch {} resolve({ port, open, service: WELL_KNOWN[port] || null }); };
+    sock.on("connect", () => done(true));
+    sock.on("timeout", () => done(false));
+    sock.on("error",   () => done(false));
+    sock.connect(port, host);
+  });
+
+app.post("/api/port-scan", async (req, res) => {
+  try {
+    const { host, portRange = "1-1024", topPorts } = req.body;
+    if (!host) return res.status(400).json({ error: "Missing host" });
+
+    let portList = [];
+
+    if (topPorts) {
+      portList = Object.keys(WELL_KNOWN).map(Number);
+    } else {
+      const [start, end] = portRange.split("-").map(Number);
+      const s = Math.max(1, start || 1);
+      const e = Math.min(65535, end || s);
+      if (e - s > 2000) return res.status(400).json({ error: "Range too large (max 2000 ports). Use Top Ports mode instead." });
+      for (let p = s; p <= e; p++) portList.push(p);
+    }
+
+    const BATCH = 50;
+    const open = [];
+    for (let i = 0; i < portList.length; i += BATCH) {
+      const batch = portList.slice(i, i + BATCH);
+      const results = await Promise.all(batch.map(p => probePort(host.trim(), p)));
+      results.forEach(r => { if (r.open) open.push(r); });
+    }
+
+    return res.json({ host: host.trim(), scanned: portList.length, open });
+  } catch (error) {
+    console.error("[Port Scan]", error.message);
+    return res.status(500).json({ error: "Port scan failed." });
+  }
+});
+
+// ── IP GEOLOCATION ──────────────────────────────────────────────
+app.get("/api/ip-geo", async (req, res) => {
+  try {
+    const { ip } = req.query;
+    if (!ip) return res.status(400).json({ error: "Missing ip parameter" });
+
+    const fields = "status,message,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,asname,mobile,proxy,hosting,query";
+    const response = await axios.get(`http://ip-api.com/json/${encodeURIComponent(ip.trim())}?fields=${fields}`, { timeout: 8000 });
+
+    if (response.data.status === "fail") {
+      return res.status(400).json({ error: response.data.message || "Lookup failed" });
+    }
+    return res.json(response.data);
+  } catch (error) {
+    console.error("[IP Geo]", error.message);
+    return res.status(500).json({ error: "IP geolocation failed." });
+  }
+});
+
+// ── HTTP SECURITY HEADERS ────────────────────────────────────────
+app.get("/api/headers-scan", async (req, res) => {
+  try {
+    const { url } = req.query;
+    if (!url) return res.status(400).json({ error: "Missing url parameter" });
+
+    const target = url.startsWith("http") ? url : `https://${url}`;
+    const response = await axios.get(target, {
+      timeout: 10000,
+      maxRedirects: 5,
+      validateStatus: () => true,
+      headers: { "User-Agent": "AegisForge-SecurityScanner/1.0" },
+    });
+
+    const h = response.headers;
+
+    const SECURITY_HEADERS = [
+      { name: "Strict-Transport-Security",       key: "strict-transport-security",        required: true,  desc: "Enforces HTTPS connections" },
+      { name: "Content-Security-Policy",         key: "content-security-policy",          required: true,  desc: "Prevents XSS and data injection attacks" },
+      { name: "X-Frame-Options",                 key: "x-frame-options",                  required: true,  desc: "Prevents clickjacking attacks" },
+      { name: "X-Content-Type-Options",          key: "x-content-type-options",           required: true,  desc: "Prevents MIME-sniffing attacks" },
+      { name: "X-XSS-Protection",                key: "x-xss-protection",                 required: false, desc: "Legacy XSS filter (deprecated in modern browsers)" },
+      { name: "Referrer-Policy",                 key: "referrer-policy",                  required: true,  desc: "Controls referrer information" },
+      { name: "Permissions-Policy",              key: "permissions-policy",               required: false, desc: "Controls browser features and APIs" },
+      { name: "Cross-Origin-Opener-Policy",      key: "cross-origin-opener-policy",       required: false, desc: "Isolates browsing context" },
+      { name: "Cross-Origin-Resource-Policy",    key: "cross-origin-resource-policy",     required: false, desc: "Prevents cross-origin data leaks" },
+      { name: "Cross-Origin-Embedder-Policy",    key: "cross-origin-embedder-policy",     required: false, desc: "Controls cross-origin resource embedding" },
+    ];
+
+    const results = SECURITY_HEADERS.map(({ name, key, required, desc }) => ({
+      name,
+      present: !!h[key],
+      value:   h[key] || null,
+      required,
+      desc,
+      status:  h[key] ? "pass" : required ? "fail" : "warn",
+    }));
+
+    const score = Math.round((results.filter(r => r.present).length / results.length) * 100);
+
+    return res.json({
+      url:    target,
+      status: response.status,
+      score,
+      server: h["server"] || null,
+      results,
+    });
+  } catch (error) {
+    console.error("[Headers Scan]", error.message);
+    return res.status(500).json({ error: "Header scan failed. Make sure the URL is reachable." });
+  }
+});
+
+// ── SUBDOMAIN ENUMERATION ────────────────────────────────────────
+app.post("/api/subdomain-enum", async (req, res) => {
+  try {
+    const { domain } = req.body;
+    if (!domain) return res.status(400).json({ error: "Missing domain" });
+
+    const wordlist = [
+      "www","mail","smtp","pop","imap","webmail","ftp","sftp","ssh",
+      "api","api2","api-v1","api-v2","rest","graphql",
+      "dev","staging","stage","test","beta","demo","sandbox","preview",
+      "admin","portal","dashboard","panel","console","manage","control",
+      "app","web","mobile","m","cdn","static","assets","media","images",
+      "docs","support","help","kb","wiki","blog","news","shop","store",
+      "auth","login","sso","oauth","id","identity",
+      "vpn","remote","gateway","proxy","firewall",
+      "git","repo","gitlab","github","jenkins","ci","cd","build",
+      "db","database","mysql","postgres","redis","mongo",
+      "monitor","status","metrics","logs","elk","splunk",
+      "ns1","ns2","dns","mx","mail2","email",
+      "internal","intranet","corp","office","extranet",
+      "backup","archive","old","legacy","v1","v2",
+    ];
+
+    const results = [];
+    const BATCH = 20;
+
+    for (let i = 0; i < wordlist.length; i += BATCH) {
+      const batch = wordlist.slice(i, i + BATCH);
+      const settled = await Promise.allSettled(
+        batch.map(async (sub) => {
+          const fqdn = `${sub}.${domain.trim()}`;
+          const addrs = await dnsPromises.resolve4(fqdn);
+          return { subdomain: fqdn, ips: addrs };
+        })
+      );
+      settled.forEach((r) => {
+        if (r.status === "fulfilled") results.push(r.value);
+      });
+    }
+
+    return res.json({ domain: domain.trim(), found: results });
+  } catch (error) {
+    console.error("[Subdomain]", error.message);
+    return res.status(500).json({ error: "Subdomain enumeration failed." });
+  }
+});
+
+// ── HASH COMPUTE ────────────────────────────────────────────────
+app.post("/api/compute-hash", (req, res) => {
+  try {
+    const { input } = req.body;
+    if (!input) return res.status(400).json({ error: "Missing input" });
+
+    return res.json({
+      input:  input.length > 200 ? input.slice(0, 200) + "…" : input,
+      length: input.length,
+      md5:    crypto.createHash("md5").update(input).digest("hex"),
+      sha1:   crypto.createHash("sha1").update(input).digest("hex"),
+      sha256: crypto.createHash("sha256").update(input).digest("hex"),
+      sha512: crypto.createHash("sha512").update(input).digest("hex"),
+      sha384: crypto.createHash("sha384").update(input).digest("hex"),
+    });
+  } catch (error) {
+    console.error("[Compute Hash]", error.message);
+    return res.status(500).json({ error: "Hash computation failed." });
+  }
+});
+
+// ── PHISHING URL ANALYZER ────────────────────────────────────────
+app.post("/api/phishing-check", (req, res) => {
+  try {
+    const { url } = req.body;
+    if (!url) return res.status(400).json({ error: "Missing url" });
+
+    const u = url.trim().toLowerCase();
+    const indicators = [];
+    let riskScore = 0;
+
+    // Suspicious TLDs
+    const badTLDs = [".tk", ".ml", ".ga", ".cf", ".gq", ".xyz", ".top", ".click", ".loan", ".work", ".download"];
+    for (const tld of badTLDs) {
+      if (u.includes(tld)) { indicators.push({ type: "Suspicious TLD", detail: tld, weight: 20 }); riskScore += 20; }
+    }
+
+    // IP in URL
+    if (/https?:\/\/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(u)) {
+      indicators.push({ type: "IP Address in URL", detail: "Direct IP used instead of domain", weight: 25 }); riskScore += 25;
+    }
+
+    // Brand impersonation
+    const brands = ["paypal","amazon","apple","microsoft","google","facebook","instagram","twitter","netflix","bank","secure","account","login","verify","update","confirm","support"];
+    const foundBrands = brands.filter(b => u.includes(b));
+    if (foundBrands.length > 0) {
+      indicators.push({ type: "Brand Keywords", detail: foundBrands.join(", "), weight: 15 * foundBrands.length });
+      riskScore += 15 * Math.min(foundBrands.length, 3);
+    }
+
+    // Excessive subdomains
+    try {
+      const hostname = new URL(url.startsWith("http") ? url : `https://${url}`).hostname;
+      const parts = hostname.split(".");
+      if (parts.length > 4) { indicators.push({ type: "Excessive Subdomains", detail: `${parts.length} levels`, weight: 15 }); riskScore += 15; }
+      // Long hostname
+      if (hostname.length > 40) { indicators.push({ type: "Long Hostname", detail: `${hostname.length} chars`, weight: 10 }); riskScore += 10; }
+    } catch {}
+
+    // URL shorteners
+    const shorteners = ["bit.ly","tinyurl","ow.ly","t.co","goo.gl","is.gd","buff.ly","rebrand.ly","short.io"];
+    for (const s of shorteners) {
+      if (u.includes(s)) { indicators.push({ type: "URL Shortener", detail: s, weight: 20 }); riskScore += 20; }
+    }
+
+    // Special chars in URL (obfuscation)
+    if (u.includes("@")) { indicators.push({ type: "@ Symbol in URL", detail: "Possible credential obfuscation", weight: 30 }); riskScore += 30; }
+    if ((u.match(/-/g) || []).length > 4) { indicators.push({ type: "Excessive Hyphens", detail: "Common phishing pattern", weight: 10 }); riskScore += 10; }
+
+    // Homoglyph / punycode
+    if (u.includes("xn--")) { indicators.push({ type: "Punycode Domain", detail: "Possible homograph attack", weight: 25 }); riskScore += 25; }
+
+    const finalScore = Math.min(riskScore, 100);
+    const verdict = finalScore >= 70 ? "HIGH RISK" : finalScore >= 40 ? "SUSPICIOUS" : finalScore >= 15 ? "LOW RISK" : "LIKELY SAFE";
+
+    return res.json({ url, score: finalScore, verdict, indicators });
+  } catch (error) {
+    console.error("[Phishing]", error.message);
+    return res.status(500).json({ error: "Phishing analysis failed." });
   }
 });
 
