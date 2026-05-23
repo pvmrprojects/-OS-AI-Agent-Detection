@@ -22,6 +22,7 @@ import IOCExtractorPanel from "./components/IOCExtractorPanel";
 import LogAnalyzerPanel from "./components/LogAnalyzerPanel";
 import IRPanel from "./components/IRPanel";
 import WordlistPanel from "./components/WordlistPanel";
+import SSLPanel from "./components/SSLPanel";
 
 import { sampleFiles } from "./data/sampleFiles";
 
@@ -29,7 +30,7 @@ import { sampleFiles } from "./data/sampleFiles";
 type SideView = "explorer" | "search";
 type Category  = "ai" | "recon" | "intel" | "tools" | "red" | "blue";
 type RightTool  = "ai"
-               | "osint" | "ipgeo" | "subdomain" | "headers" | "portscan"
+               | "osint" | "ipgeo" | "subdomain" | "headers" | "portscan" | "ssl"
                | "threat" | "cve" | "phishing" | "iocextract" | "loganalyzer"
                | "encoder" | "jwt" | "hash" | "password" | "regex"
                | "sandbox" | "revshell" | "payload" | "wordlist"
@@ -45,6 +46,7 @@ const CATEGORIES: { id: Category; label: string; color: string; tools: { id: Rig
     { id: "subdomain",  label: "Subdomains" },
     { id: "headers",    label: "HTTP Headers" },
     { id: "portscan",   label: "Port Scan" },
+    { id: "ssl",        label: "SSL/TLS" },
   ]},
   { id: "intel", label: "Intel", color: "text-orange-400", tools: [
     { id: "threat",     label: "Threat Intel" },
@@ -532,6 +534,7 @@ function App() {
             {rightTool === "loganalyzer"&& <div className="h-full overflow-hidden"><LogAnalyzerPanel /></div>}
             {rightTool === "ir"         && <div className="h-full overflow-hidden"><IRPanel /></div>}
             {rightTool === "wordlist"    && <div className="h-full overflow-hidden"><WordlistPanel /></div>}
+            {rightTool === "ssl"         && <div className="h-full overflow-hidden"><SSLPanel /></div>}
           </div>
 
         </div>

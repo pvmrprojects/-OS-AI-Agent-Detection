@@ -9,6 +9,7 @@ import cors from "cors";
 import axios from "axios";
 import crypto from "crypto";
 import net from "net";
+import tls from "tls";
 
 import whois from "whois-json";
 import dns from "dns";
@@ -505,6 +506,82 @@ app.post("/api/hash-info", (req, res) => {
     console.error(error);
     return res.status(500).json({ error: "Hash info failed." });
   }
+});
+
+// ── SSL / TLS CERTIFICATE CHECK ──────────────────────────────────
+app.get("/api/ssl-check", (req, res) => {
+  const { host, port = "443" } = req.query;
+  if (!host) return res.status(400).json({ error: "Missing host" });
+
+  const targetPort = parseInt(port, 10) || 443;
+  const targetHost = String(host).trim().replace(/^https?:\/\//, "").split("/")[0];
+
+  const WEAK_CIPHERS = ["RC4","DES","3DES","NULL","EXPORT","anon","MD5","CBC"];
+  const WEAK_PROTOCOLS = ["TLSv1", "TLSv1.1", "SSLv2", "SSLv3"];
+
+  const sock = tls.connect(
+    { host: targetHost, port: targetPort, servername: targetHost, rejectUnauthorized: false, timeout: 8000 },
+    () => {
+      try {
+        const cert = sock.getPeerCertificate(true);
+        const protocol = sock.getProtocol() || "unknown";
+        const cipher = sock.getCipher();
+        sock.end();
+
+        if (!cert || !cert.subject) {
+          return res.status(400).json({ error: "No certificate returned" });
+        }
+
+        const now = Date.now();
+        const validFrom = new Date(cert.valid_from);
+        const validTo   = new Date(cert.valid_to);
+        const daysLeft  = Math.round((validTo.getTime() - now) / 86400000);
+        const isExpired = daysLeft < 0;
+        const expiringSoon = daysLeft >= 0 && daysLeft <= 30;
+        const isSelfSigned = cert.issuer?.CN === cert.subject?.CN;
+
+        const sans = (cert.subjectaltname || "")
+          .split(",")
+          .map(s => s.trim().replace(/^DNS:/, ""))
+          .filter(Boolean);
+
+        const warnings = [];
+        if (isExpired) warnings.push({ level: "critical", msg: `Certificate expired ${Math.abs(daysLeft)} days ago` });
+        if (expiringSoon) warnings.push({ level: "high", msg: `Certificate expires in ${daysLeft} days` });
+        if (isSelfSigned) warnings.push({ level: "high", msg: "Self-signed certificate — not trusted by browsers" });
+        if (WEAK_PROTOCOLS.includes(protocol)) warnings.push({ level: "critical", msg: `Weak protocol: ${protocol} (deprecated)` });
+        if (cipher && WEAK_CIPHERS.some(w => cipher.name?.toUpperCase().includes(w))) {
+          warnings.push({ level: "high", msg: `Weak cipher: ${cipher.name}` });
+        }
+        if (cert.bits && cert.bits < 2048) warnings.push({ level: "high", msg: `Weak key: ${cert.bits}-bit RSA (minimum 2048)` });
+        if (!sans.length) warnings.push({ level: "medium", msg: "No Subject Alternative Names (SANs) found" });
+
+        return res.json({
+          host: targetHost, port: targetPort,
+          protocol, cipher,
+          valid: !isExpired,
+          daysLeft,
+          isExpired, expiringSoon, isSelfSigned,
+          subject: cert.subject,
+          issuer:  cert.issuer,
+          validFrom: validFrom.toISOString(),
+          validTo:   validTo.toISOString(),
+          fingerprint:    cert.fingerprint   || null,
+          fingerprint256: cert.fingerprint256|| null,
+          serialNumber:   cert.serialNumber  || null,
+          bits: cert.bits || null,
+          sans,
+          warnings,
+        });
+      } catch (err) {
+        return res.status(500).json({ error: "Failed to parse certificate: " + err.message });
+      }
+    }
+  );
+
+  sock.on("error",   err => { try { sock.end(); } catch {} res.status(500).json({ error: err.message }); });
+  sock.on("timeout", ()  => { try { sock.end(); } catch {} res.status(408).json({ error: "Connection timed out" }); });
+  sock.setTimeout(8000);
 });
 
 // ── PORT SCANNER ─────────────────────────────────────────────────
