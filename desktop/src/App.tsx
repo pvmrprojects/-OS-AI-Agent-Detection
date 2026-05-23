@@ -21,6 +21,7 @@ import PayloadPanel from "./components/PayloadPanel";
 import IOCExtractorPanel from "./components/IOCExtractorPanel";
 import LogAnalyzerPanel from "./components/LogAnalyzerPanel";
 import IRPanel from "./components/IRPanel";
+import WordlistPanel from "./components/WordlistPanel";
 
 import { sampleFiles } from "./data/sampleFiles";
 
@@ -31,7 +32,7 @@ type RightTool  = "ai"
                | "osint" | "ipgeo" | "subdomain" | "headers" | "portscan"
                | "threat" | "cve" | "phishing" | "iocextract" | "loganalyzer"
                | "encoder" | "jwt" | "hash" | "password" | "regex"
-               | "sandbox" | "revshell" | "payload"
+               | "sandbox" | "revshell" | "payload" | "wordlist"
                | "ir";
 
 const CATEGORIES: { id: Category; label: string; color: string; tools: { id: RightTool; label: string }[] }[] = [
@@ -62,6 +63,7 @@ const CATEGORIES: { id: Category; label: string; color: string; tools: { id: Rig
   { id: "red",   label: "Red",   color: "text-rose-400",   tools: [
     { id: "payload",    label: "Payloads" },
     { id: "revshell",   label: "Rev Shell" },
+    { id: "wordlist",   label: "Wordlist" },
     { id: "sandbox",    label: "Sandbox" },
   ]},
   { id: "blue",  label: "Blue",  color: "text-teal-400",   tools: [
@@ -529,6 +531,7 @@ function App() {
             {rightTool === "iocextract" && <div className="h-full overflow-hidden"><IOCExtractorPanel /></div>}
             {rightTool === "loganalyzer"&& <div className="h-full overflow-hidden"><LogAnalyzerPanel /></div>}
             {rightTool === "ir"         && <div className="h-full overflow-hidden"><IRPanel /></div>}
+            {rightTool === "wordlist"    && <div className="h-full overflow-hidden"><WordlistPanel /></div>}
           </div>
 
         </div>
