@@ -638,6 +638,72 @@ app.post("/api/port-scan", async (req, res) => {
   }
 });
 
+// ── DNS LOOKUP ────────────────────────────────────────────────────
+app.get("/api/dns-lookup", async (req, res) => {
+  try {
+    const { host, type = "ALL" } = req.query;
+    if (!host) return res.status(400).json({ error: "Missing host" });
+    const domain = String(host).trim().replace(/^https?:\/\//, "").split("/")[0];
+
+    const safe = async (fn) => { try { return await fn(); } catch { return null; } };
+
+    const TYPE_MAP = {
+      A:     () => dnsPromises.resolve4(domain),
+      AAAA:  () => dnsPromises.resolve6(domain),
+      MX:    () => dnsPromises.resolveMx(domain),
+      NS:    () => dnsPromises.resolveNs(domain),
+      TXT:   () => dnsPromises.resolveTxt(domain).then(r => r.map(a => a.join(""))),
+      CNAME: () => dnsPromises.resolveCname(domain),
+      SOA:   () => dnsPromises.resolveSoa(domain),
+      PTR:   () => dnsPromises.resolvePtr(domain),
+      CAA:   () => dnsPromises.resolveCaa(domain),
+      SRV:   () => dnsPromises.resolveSrv(domain),
+    };
+
+    const records = {};
+    const types = type === "ALL" ? Object.keys(TYPE_MAP) : [String(type).toUpperCase()];
+    await Promise.all(types.map(async t => {
+      if (TYPE_MAP[t]) {
+        const r = await safe(TYPE_MAP[t]);
+        if (r !== null) records[t] = Array.isArray(r) ? r : [r];
+      }
+    }));
+
+    // ── Email security checks ─────────────────────────────────────
+    const txtAll = await safe(() => dnsPromises.resolveTxt(domain).then(r => r.map(a => a.join("")))) || [];
+    const spf = txtAll.find(t => t.startsWith("v=spf1"));
+    const dmarcTxt = await safe(() => dnsPromises.resolveTxt(`_dmarc.${domain}`).then(r => r[0]?.join("")));
+    const dkimSelectors = ["default","google","mail","k1","selector1","selector2","dkim","smtp"];
+    const dkimResults = await Promise.allSettled(
+      dkimSelectors.map(s => dnsPromises.resolveTxt(`${s}._domainkey.${domain}`).then(r => ({ selector: s, value: r[0]?.join("") })))
+    );
+    const dkim = dkimResults.filter(r => r.status === "fulfilled").map(r => r.value);
+
+    // ── SPF analysis ──────────────────────────────────────────────
+    const spfAnalysis = spf ? {
+      record: spf,
+      policy: spf.includes("~all") ? "softfail" : spf.includes("-all") ? "hardfail" : spf.includes("+all") ? "pass_all (dangerous!)" : "neutral",
+      includes: (spf.match(/include:[^\s]+/g) || []).map(s => s.replace("include:","")),
+      ip4:      (spf.match(/ip4:[^\s]+/g)     || []).map(s => s.replace("ip4:","")),
+      ip6:      (spf.match(/ip6:[^\s]+/g)     || []).map(s => s.replace("ip6:","")),
+    } : null;
+
+    // ── DMARC analysis ────────────────────────────────────────────
+    const dmarcAnalysis = dmarcTxt ? {
+      record: dmarcTxt,
+      policy:     (dmarcTxt.match(/p=([^;]+)/)  || [])[1] || "none",
+      spPolicy:   (dmarcTxt.match(/sp=([^;]+)/) || [])[1] || null,
+      pct:        (dmarcTxt.match(/pct=([^;]+)/)|| [])[1] || "100",
+      rua:        (dmarcTxt.match(/rua=([^;]+)/)|| [])[1] || null,
+    } : null;
+
+    return res.json({ domain, records, spf: spfAnalysis, dmarc: dmarcAnalysis, dkim });
+  } catch (error) {
+    console.error("[DNS Lookup]", error.message);
+    return res.status(500).json({ error: "DNS lookup failed." });
+  }
+});
+
 // ── IP GEOLOCATION ──────────────────────────────────────────────
 app.get("/api/ip-geo", async (req, res) => {
   try {
