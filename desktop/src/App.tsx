@@ -24,6 +24,7 @@ import IRPanel from "./components/IRPanel";
 import WordlistPanel from "./components/WordlistPanel";
 import SSLPanel from "./components/SSLPanel";
 import DNSPanel from "./components/DNSPanel";
+import HTTPRequestPanel from "./components/HTTPRequestPanel";
 
 import { sampleFiles } from "./data/sampleFiles";
 
@@ -34,7 +35,7 @@ type RightTool  = "ai"
                | "osint" | "ipgeo" | "subdomain" | "headers" | "portscan" | "ssl" | "dns"
                | "threat" | "cve" | "phishing" | "iocextract" | "loganalyzer"
                | "encoder" | "jwt" | "hash" | "password" | "regex"
-               | "sandbox" | "revshell" | "payload" | "wordlist"
+               | "sandbox" | "revshell" | "payload" | "wordlist" | "httpreq"
                | "ir";
 
 const CATEGORIES: { id: Category; label: string; color: string; tools: { id: RightTool; label: string }[] }[] = [
@@ -68,6 +69,7 @@ const CATEGORIES: { id: Category; label: string; color: string; tools: { id: Rig
     { id: "payload",    label: "Payloads" },
     { id: "revshell",   label: "Rev Shell" },
     { id: "wordlist",   label: "Wordlist" },
+    { id: "httpreq",    label: "HTTP Req" },
     { id: "sandbox",    label: "Sandbox" },
   ]},
   { id: "blue",  label: "Blue",  color: "text-teal-400",   tools: [
@@ -538,6 +540,7 @@ function App() {
             {rightTool === "wordlist"    && <div className="h-full overflow-hidden"><WordlistPanel /></div>}
             {rightTool === "ssl"         && <div className="h-full overflow-hidden"><SSLPanel /></div>}
             {rightTool === "dns"         && <div className="h-full overflow-hidden"><DNSPanel /></div>}
+            {rightTool === "httpreq"      && <div className="h-full overflow-hidden"><HTTPRequestPanel /></div>}
           </div>
 
         </div>

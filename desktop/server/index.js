@@ -638,6 +638,52 @@ app.post("/api/port-scan", async (req, res) => {
   }
 });
 
+// ── HTTP REQUEST BUILDER ─────────────────────────────────────────
+app.post("/api/http-request", async (req, res) => {
+  try {
+    const { url, method = "GET", headers = {}, body, followRedirects = true, timeout = 10000 } = req.body;
+    if (!url) return res.status(400).json({ error: "Missing url" });
+
+    const startTime = Date.now();
+    const response = await axios({
+      url,
+      method: method.toUpperCase(),
+      headers: { "User-Agent": "AegisForge/1.0", ...headers },
+      data: body || undefined,
+      timeout,
+      maxRedirects: followRedirects ? 10 : 0,
+      validateStatus: () => true,
+      responseType: "text",
+    });
+
+    const elapsed = Date.now() - startTime;
+    const resHeaders = {};
+    for (const [k, v] of Object.entries(response.headers)) {
+      resHeaders[k] = Array.isArray(v) ? v.join(", ") : v;
+    }
+
+    const bodyText = typeof response.data === "string"
+      ? response.data
+      : JSON.stringify(response.data, null, 2);
+
+    return res.json({
+      status:  response.status,
+      statusText: response.statusText,
+      elapsed,
+      headers: resHeaders,
+      body:    bodyText.slice(0, 50000),
+      bodyLength: bodyText.length,
+      truncated: bodyText.length > 50000,
+    });
+  } catch (error) {
+    const msg = error.code === "ECONNABORTED"  ? "Request timed out"
+              : error.code === "ECONNREFUSED"  ? "Connection refused"
+              : error.code === "ENOTFOUND"     ? "Host not found"
+              : error.message;
+    return res.status(500).json({ error: msg });
+  }
+});
+
 // ── DNS LOOKUP ────────────────────────────────────────────────────
 app.get("/api/dns-lookup", async (req, res) => {
   try {
