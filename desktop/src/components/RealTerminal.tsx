@@ -1,4 +1,4 @@
-import { useEffect, useRef }
+import { useEffect, useRef, useState }
 from "react";
 
 import { Terminal }
@@ -9,10 +9,24 @@ from "xterm-addon-fit";
 
 import "xterm/css/xterm.css";
 
+interface TerminalProfile {
+  id: string;
+  label: string;
+}
+
 export default function RealTerminal() {
 
   const terminalRef =
     useRef<HTMLDivElement>(null);
+  const [profiles, setProfiles] = useState<TerminalProfile[]>([]);
+  const [activeProfile, setActiveProfile] = useState("powershell");
+
+  useEffect(() => {
+    window.electronAPI.getTerminalProfiles().then((data) => {
+      setProfiles(data.profiles);
+      setActiveProfile(data.activeProfile || data.profiles[0]?.id || "powershell");
+    });
+  }, []);
 
   useEffect(() => {
 
@@ -25,6 +39,7 @@ export default function RealTerminal() {
         cursorBlink: true,
         scrollback: 5000,
         allowTransparency: false,
+        convertEol: true,
 
         theme: {
           background: "#020617",
@@ -51,14 +66,17 @@ export default function RealTerminal() {
     term.loadAddon(fitAddon);
 
     term.open(terminalRef.current);
-
-    fitAddon.fit();
+    term.focus();
 
     const shell =
-      window.electronAPI.createTerminal();
+      window.electronAPI.createTerminal(activeProfile);
 
-    shell.onData((data: string) => {
+    const disposeDataListener = shell.onData((data: string) => {
       term.write(data);
+    });
+
+    shell.start().then((data) => {
+      setProfiles(data.profiles);
     });
 
     term.onData((data) => {
@@ -66,26 +84,60 @@ export default function RealTerminal() {
     });
 
     const handleResize = () => {
-      fitAddon.fit();
-      const { cols, rows } = term;
-      if (shell.resize) {
-        shell.resize(cols, rows);
+      if (!terminalRef.current?.clientWidth || !terminalRef.current?.clientHeight) {
+        return;
       }
+
+      requestAnimationFrame(() => {
+        fitAddon.fit();
+        shell.resize(term.cols, term.rows);
+      });
     };
+
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(terminalRef.current);
+    handleResize();
 
     window.addEventListener("resize", handleResize);
 
     return () => {
       window.removeEventListener("resize", handleResize);
+      resizeObserver.disconnect();
+      disposeDataListener();
       term.dispose();
     };
 
-  }, []);
+  }, [activeProfile]);
 
   return (
-    <div
-      ref={terminalRef}
-      className="w-full h-full"
-    />
+    <div className="flex h-full flex-col bg-slate-950">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Shell
+          </span>
+          <select
+            value={activeProfile}
+            onChange={(event) => setActiveProfile(event.target.value)}
+            className="h-6 rounded border border-slate-700 bg-slate-800 px-2 text-xs text-slate-200 outline-none focus:border-cyan-500"
+          >
+            {profiles.map((profile) => (
+              <option key={profile.id} value={profile.id}>
+                {profile.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <span className="text-[10px] text-slate-600">
+          PowerShell / CMD / WSL / Docker
+        </span>
+      </div>
+
+      <div
+        ref={terminalRef}
+        className="min-h-0 flex-1 p-2"
+      />
+    </div>
   );
 }

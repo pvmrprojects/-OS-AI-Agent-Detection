@@ -18,17 +18,42 @@ interface Window {
     ) => Promise<boolean>;
 
     // TERMINAL
-    createTerminal: () => {
+    getTerminalProfiles: () =>
+      Promise<{
+        activeProfile: string;
+        profiles: {
+          id: string;
+          label: string;
+        }[];
+      }>;
+
+    createTerminal: (
+      profileId?: string
+    ) => {
+
+      start: () =>
+        Promise<{
+          activeProfile: string;
+          profiles: {
+            id: string;
+            label: string;
+          }[];
+        }>;
 
       write: (
         data: string
+      ) => void;
+
+      resize: (
+        cols: number,
+        rows: number
       ) => void;
 
       onData: (
         callback: (
           data: string
         ) => void
-      ) => void;
+      ) => () => void;
     };
   };
 }

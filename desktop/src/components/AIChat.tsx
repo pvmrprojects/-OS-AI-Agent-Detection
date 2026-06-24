@@ -7,14 +7,27 @@ interface Message {
 
 interface AIChatProps {
   onInsertCode: (code: string) => void;
+  onAppendCode: (code: string) => void;
   activeFileContent?: string;
   activeFileName?: string;
+  selectedText?: string;
 }
+
+const AGENT_GUARDRAIL = `You are AegisForge AI, a defensive cybersecurity coding assistant inside an IDE.
+Help with secure coding, vulnerability explanation, authorized testing, detection, incident response, and hardening.
+When giving potentially dual-use guidance, keep it bounded to lawful lab or owned environments and prefer defensive remediation.`;
+
+const extractFirstCodeBlock = (text: string) => {
+  const match = text.match(/```(?:[\w.+-]+)?\s*([\s\S]*?)```/);
+  return match?.[1]?.trim() || text;
+};
 
 export default function AIChat({
   onInsertCode,
+  onAppendCode,
   activeFileContent,
   activeFileName,
+  selectedText,
 }: AIChatProps) {
 
   const [messages, setMessages] = useState<Message[]>([
@@ -26,32 +39,36 @@ export default function AIChat({
 
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [includeContext, setIncludeContext] = useState(false);
+  const [includeContext, setIncludeContext] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
-  const sendMessage = async () => {
+  const sendMessage = async (preset?: string) => {
 
-    if (!input.trim() || loading) return;
+    const promptText = preset || input;
+
+    if (!promptText.trim() || loading) return;
+
+    const selectedPrefix = selectedText?.trim()
+      ? `[Selected text from ${activeFileName || "current file"}]\n\`\`\`\n${selectedText.slice(0, 3000)}\n\`\`\`\n\n`
+      : "";
 
     const contextPrefix = includeContext && activeFileContent
       ? `[Context: ${activeFileName || "current file"}]\n\`\`\`\n${activeFileContent.slice(0, 3000)}\n\`\`\`\n\n`
       : "";
 
-    const fullMessage = contextPrefix + input;
+    const fullMessage = `${AGENT_GUARDRAIL}\n\n${selectedPrefix}${contextPrefix}${promptText}`;
 
     const userMessage: Message = {
       role: "user",
-      content: includeContext && activeFileName
-        ? `[+context: ${activeFileName}] ${input}`
-        : input,
+      content: `${selectedText?.trim() ? "[+selection] " : ""}${includeContext && activeFileName ? `[+context: ${activeFileName}] ` : ""}${promptText}`,
     };
 
     setMessages((prev) => [...prev, userMessage]);
-    setInput("");
+    if (!preset) setInput("");
     setLoading(true);
 
     try {
@@ -104,6 +121,21 @@ export default function AIChat({
     navigator.clipboard.writeText(text);
   };
 
+  const quickActions = [
+    {
+      label: "Explain",
+      prompt: "Explain the selected code or current file. Call out the important control flow and any risky assumptions.",
+    },
+    {
+      label: "Fix",
+      prompt: "Improve the selected code or current file for correctness, reliability, and security. Return the improved code in one fenced code block, followed by a short explanation.",
+    },
+    {
+      label: "Security",
+      prompt: "Review the selected code or current file for security issues. Prioritize exploitable bugs, data exposure, unsafe defaults, and concrete fixes.",
+    },
+  ];
+
   return (
     <div className="flex flex-col h-full">
 
@@ -111,6 +143,11 @@ export default function AIChat({
       <div className="flex items-center justify-between mb-3 shrink-0">
         <span className="text-xs text-slate-400 font-medium uppercase tracking-wider">AI Assistant</span>
         <div className="flex items-center gap-2">
+          {selectedText?.trim() && (
+            <span className="text-[10px] text-emerald-300 bg-emerald-950/50 border border-emerald-800 px-1.5 py-0.5 rounded">
+              selection
+            </span>
+          )}
           {activeFileName && (
             <label className="flex items-center gap-1 text-xs text-slate-400 cursor-pointer select-none">
               <input
@@ -131,6 +168,19 @@ export default function AIChat({
         </div>
       </div>
 
+      <div className="grid grid-cols-3 gap-1.5 mb-3 shrink-0">
+        {quickActions.map((action) => (
+          <button
+            key={action.label}
+            onClick={() => sendMessage(action.prompt)}
+            disabled={loading || (!activeFileContent && !selectedText)}
+            className="bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 rounded px-2 py-1.5 text-xs text-slate-300 transition"
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
+
       {/* Messages */}
       <div className="flex-1 overflow-y-auto flex flex-col gap-2 pr-1">
 
@@ -147,12 +197,24 @@ export default function AIChat({
             <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
 
             {msg.role === "assistant" && index > 0 && (
-              <div className="flex gap-2 mt-2 pt-2 border-t border-slate-700">
+              <div className="flex flex-wrap gap-2 mt-2 pt-2 border-t border-slate-700">
                 <button
-                  onClick={() => onInsertCode(msg.content)}
+                  onClick={() => onInsertCode(extractFirstCodeBlock(msg.content))}
                   className="text-xs bg-green-700 hover:bg-green-600 px-2 py-1 rounded transition"
                 >
-                  Insert to Editor
+                  Apply Code
+                </button>
+                <button
+                  onClick={() => onInsertCode(msg.content)}
+                  className="text-xs bg-slate-700 hover:bg-slate-600 px-2 py-1 rounded transition"
+                >
+                  Replace
+                </button>
+                <button
+                  onClick={() => onAppendCode(extractFirstCodeBlock(msg.content))}
+                  className="text-xs bg-slate-700 hover:bg-slate-600 px-2 py-1 rounded transition"
+                >
+                  Append
                 </button>
                 <button
                   onClick={() => copyToClipboard(msg.content)}

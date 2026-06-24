@@ -1,15 +1,18 @@
 import MonacoEditor from "@monaco-editor/react";
+import type { editor } from "monaco-editor";
 
 interface EditorProps {
   language: string;
   content: string;
   onChange: (value: string) => void;
+  onSelectionChange?: (value: string) => void;
 }
 
 export default function Editor({
   language,
   content,
   onChange,
+  onSelectionChange,
 }: EditorProps) {
 
   return (
@@ -22,6 +25,22 @@ export default function Editor({
       onChange={(value) =>
         onChange(value || "")
       }
+
+      onMount={(editorInstance: editor.IStandaloneCodeEditor) => {
+        onSelectionChange?.("");
+
+        editorInstance.onDidChangeCursorSelection(() => {
+          const model = editorInstance.getModel();
+          const selection = editorInstance.getSelection();
+
+          if (!model || !selection || selection.isEmpty()) {
+            onSelectionChange?.("");
+            return;
+          }
+
+          onSelectionChange?.(model.getValueInRange(selection));
+        });
+      }}
 
       options={{
         minimap: { enabled: true, scale: 1 },

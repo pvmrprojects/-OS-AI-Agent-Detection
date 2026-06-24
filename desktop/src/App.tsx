@@ -13,7 +13,7 @@ import SubdomainPanel from "./components/SubdomainPanel";
 import HashPanel from "./components/HashPanel";
 import JWTPanel from "./components/JWTPanel";
 import PasswordPanel from "./components/PasswordPanel";
-import RevShellPanel from "./components/RevShellPanel";
+// import RevShellPanel from "./components/RevShellPanel";
 import RegexPanel from "./components/RegexPanel";
 import PhishingPanel from "./components/PhishingPanel";
 import PortScanPanel from "./components/PortScanPanel";
@@ -26,6 +26,8 @@ import SSLPanel from "./components/SSLPanel";
 import DNSPanel from "./components/DNSPanel";
 import HTTPRequestPanel from "./components/HTTPRequestPanel";
 import YARAPanel from "./components/YARAPanel";
+import PlatformManagerPanel from "./components/PlatformManagerPanel";
+import OpsConsolePanel from "./components/OpsConsolePanel";
 
 import { sampleFiles } from "./data/sampleFiles";
 
@@ -37,7 +39,7 @@ type RightTool  = "ai"
                | "threat" | "cve" | "phishing" | "iocextract" | "loganalyzer"
                | "encoder" | "jwt" | "hash" | "password" | "regex"
                | "sandbox" | "revshell" | "payload" | "wordlist" | "httpreq"
-               | "ir" | "yara";
+               | "ir" | "yara" | "platforms" | "ops";
 
 const CATEGORIES: { id: Category; label: string; color: string; tools: { id: RightTool; label: string }[] }[] = [
   { id: "ai",    label: "AI",    color: "text-blue-400",   tools: [
@@ -74,8 +76,10 @@ const CATEGORIES: { id: Category; label: string; color: string; tools: { id: Rig
     { id: "sandbox",    label: "Sandbox" },
   ]},
   { id: "blue",  label: "Blue",  color: "text-teal-400",   tools: [
+    { id: "ops",        label: "Ops" },
     { id: "ir",         label: "IR Playbooks" },
     { id: "yara",       label: "YARA Rules" },
+    { id: "platforms",  label: "Platforms" },
     { id: "loganalyzer",label: "Log Analyzer" },
     { id: "iocextract", label: "IOC Extract" },
   ]},
@@ -182,6 +186,7 @@ function App() {
   const [openTabs, setOpenTabs] = useState<any[]>([sampleFiles[0]]);
   const [files, setFiles] = useState<any[]>([]);
   const [editorContent, setEditorContent] = useState(activeFile.content);
+  const [selectedEditorText, setSelectedEditorText] = useState("");
   const [securityResult, setSecurityResult] = useState("");
   const [mitreResult, setMitreResult] = useState("");
   const [sideView, setSideView] = useState<SideView>("explorer");
@@ -192,6 +197,7 @@ function App() {
 
   useEffect(() => {
     setEditorContent(activeFile.content);
+    setSelectedEditorText("");
   }, [activeFile]);
 
   // OPEN FOLDER
@@ -252,6 +258,10 @@ function App() {
         body: JSON.stringify({ code: editorContent }),
       });
       const data = await r.json();
+      if (!r.ok) {
+        setSecurityResult(JSON.stringify(data, null, 2));
+        return;
+      }
       setSecurityResult(JSON.stringify(data, null, 2));
     } catch {
       setSecurityResult("Security analysis failed. Make sure server is running.");
@@ -270,6 +280,10 @@ function App() {
         body: JSON.stringify({ code: editorContent }),
       });
       const data = await r.json();
+      if (!r.ok) {
+        setMitreResult(JSON.stringify(data, null, 2));
+        return;
+      }
       setMitreResult(JSON.stringify(data, null, 2));
     } catch {
       setMitreResult("MITRE analysis failed.");
@@ -471,6 +485,7 @@ function App() {
               language={activeFile.language}
               content={editorContent}
               onChange={setEditorContent}
+              onSelectionChange={setSelectedEditorText}
             />
           </div>
 
@@ -517,7 +532,13 @@ function App() {
           <div className="flex-1 overflow-hidden">
             {rightTool === "ai" && (
               <div className="h-full p-3 flex flex-col overflow-hidden">
-                <AIChat onInsertCode={setEditorContent} activeFileContent={editorContent} activeFileName={activeFile?.name} />
+                <AIChat
+                  onInsertCode={setEditorContent}
+                  onAppendCode={(code) => setEditorContent((current) => `${current}\n\n${code}`)}
+                  activeFileContent={editorContent}
+                  activeFileName={activeFile?.name}
+                  selectedText={selectedEditorText}
+                />
               </div>
             )}
             {rightTool === "osint"    && <div className="h-full overflow-hidden"><OSINTPanel /></div>}
@@ -533,7 +554,7 @@ function App() {
             {rightTool === "password" && <div className="h-full overflow-hidden"><PasswordPanel /></div>}
             {rightTool === "regex"    && <div className="h-full overflow-hidden"><RegexPanel /></div>}
             {rightTool === "sandbox"    && <div className="h-full overflow-hidden"><SandboxPanel code={editorContent} /></div>}
-            {rightTool === "revshell"   && <div className="h-full overflow-auto"><RevShellPanel /></div>}
+            {/* {rightTool === "revshell"   && <div className="h-full overflow-auto"><RevShellPanel /></div>} */}
             {rightTool === "portscan"   && <div className="h-full overflow-hidden"><PortScanPanel /></div>}
             {rightTool === "payload"    && <div className="h-full overflow-hidden"><PayloadPanel /></div>}
             {rightTool === "iocextract" && <div className="h-full overflow-hidden"><IOCExtractorPanel /></div>}
@@ -544,6 +565,8 @@ function App() {
             {rightTool === "dns"         && <div className="h-full overflow-hidden"><DNSPanel /></div>}
             {rightTool === "httpreq"      && <div className="h-full overflow-hidden"><HTTPRequestPanel /></div>}
             {rightTool === "yara"         && <div className="h-full overflow-hidden"><YARAPanel /></div>}
+            {rightTool === "platforms"    && <div className="h-full overflow-hidden"><PlatformManagerPanel /></div>}
+            {rightTool === "ops"          && <div className="h-full overflow-hidden"><OpsConsolePanel /></div>}
           </div>
 
         </div>

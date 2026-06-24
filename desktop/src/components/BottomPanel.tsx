@@ -1,5 +1,6 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import RealTerminal from "./RealTerminal";
+import AnalysisDashboard from "./AnalysisDashboard";
 
 interface BottomPanelProps {
   securityResult: string;
@@ -57,33 +58,23 @@ export default function BottomPanel({
         </Tabs.Content>
 
         {/* SECURITY */}
-        <Tabs.Content value="security" className="flex-1 p-3 overflow-auto">
-          {securityResult ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-2 h-2 rounded-full bg-red-500" />
-                <span className="text-xs font-semibold text-red-400 uppercase tracking-wider">Security Analysis</span>
-              </div>
-              <pre className="text-xs whitespace-pre-wrap text-slate-300 leading-relaxed">{securityResult}</pre>
-            </div>
-          ) : (
-            <p className="text-xs text-slate-500 text-center mt-8">Click the Security button to analyze the current file</p>
-          )}
+        <Tabs.Content value="security" className="flex-1 overflow-hidden">
+          <AnalysisDashboard
+            title="Security Analysis"
+            accent="red"
+            rawResult={securityResult}
+            emptyText="Click the Security button to analyze the current file"
+          />
         </Tabs.Content>
 
         {/* MITRE */}
-        <Tabs.Content value="mitre" className="flex-1 p-3 overflow-auto">
-          {mitreResult ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-2 h-2 rounded-full bg-purple-500" />
-                <span className="text-xs font-semibold text-purple-400 uppercase tracking-wider">MITRE ATT&amp;CK Mapping</span>
-              </div>
-              <pre className="text-xs whitespace-pre-wrap text-slate-300 leading-relaxed">{mitreResult}</pre>
-            </div>
-          ) : (
-            <p className="text-xs text-slate-500 text-center mt-8">Click the MITRE button to map ATT&amp;CK techniques in the current file</p>
-          )}
+        <Tabs.Content value="mitre" className="flex-1 overflow-hidden">
+          <AnalysisDashboard
+            title="MITRE Framework Mapping"
+            accent="purple"
+            rawResult={mitreResult}
+            emptyText="Click the MITRE button to map ATT&CK and ATLAS techniques in the current file"
+          />
         </Tabs.Content>
 
         {/* OUTPUT */}

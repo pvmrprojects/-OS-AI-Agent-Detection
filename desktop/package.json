@@ -2,14 +2,12 @@
   "name": "desktop",
   "private": true,
   "version": "0.0.0",
-  "type": "module",
-
   "main": "electron/main.cjs",
 
   "scripts": {
     "dev": "vite",
-    "start": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && npm run electron\"",
-    "electron": "electron .",
+    "start": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 -t 30000 && npm run electron\"",
+    "electron": "node electron/launch.js",
     "build": "vite build",
     "preview": "vite preview"
   },

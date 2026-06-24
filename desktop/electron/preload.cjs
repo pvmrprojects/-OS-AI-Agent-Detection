@@ -32,9 +32,20 @@ contextBridge.exposeInMainWorld(
       ),
 
     // Terminal
-    createTerminal: () => {
+    getTerminalProfiles: () =>
+      ipcRenderer.invoke(
+        "terminal-profiles"
+      ),
+
+    createTerminal: (profileId) => {
 
       return {
+
+        start: () =>
+          ipcRenderer.invoke(
+            "terminal-start",
+            profileId
+          ),
 
         write: (data) =>
           ipcRenderer.send(
@@ -48,12 +59,21 @@ contextBridge.exposeInMainWorld(
             { cols, rows }
           ),
 
-        onData: (callback) =>
+        onData: (callback) => {
+          const listener = (_, data) =>
+            callback(data);
+
           ipcRenderer.on(
             "terminal-data",
-            (_, data) =>
-              callback(data)
-          ),
+            listener
+          );
+
+          return () =>
+            ipcRenderer.removeListener(
+              "terminal-data",
+              listener
+            );
+        },
       };
     },
   }
